@@ -87,17 +87,65 @@ function resolveScript(manifest, hook) {
   return parts.length ? parts.join('\n') : undefined;
 }
 
-/** Package files that a script mentions as arguments or commands. */
+const NODE_EXT = ['', '.js', '.json', '.node'];
+const NODE_PRELOAD = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader']);
+
+/** Where `node <arg>` would load its entry from, following Node's CommonJS lookup: the exact name,
+ * then .js, .json, .node; then, for a folder, "main" from its package.json, then index.* */
+function resolveNodeEntry(arg, files) {
+  const base = normPath(arg).replace(/\/+$/, '');
+  if (!base || base === '.' || base.startsWith('..')) return null;
+  const asFile = (p) => NODE_EXT.map((e) => p + e).find((c) => files.has(c));
+  const direct = arg.endsWith('/') ? undefined : asFile(base);
+  if (direct) return direct;
+  const pj = files.get(`${base}/package.json`);
+  if (pj) {
+    try {
+      const main = JSON.parse(pj.data.toString('utf8')).main;
+      if (typeof main === 'string' && main) {
+        const m = normPath(posix.join(base, main));
+        const hit = asFile(m) || asFile(`${m}/index`);
+        if (hit) return hit;
+      }
+    } catch { /* fall through to index */ }
+  }
+  return asFile(`${base}/index`) || null;
+}
+
+/** Package files that a script mentions or that `node` would load from it. */
 function launchedFiles(text, files) {
   const paths = new Set();
+  let unresolved = false;
   for (const tok of text.split(/[\s;&|<>()`'"=]+/)) {
     if (!tok) continue;
     const p = normPath(tok);
     if (files.has(p)) paths.add(p);
   }
+  for (const segment of text.split(/&&|\|\||[;|\n]/)) {
+    const toks = segment.trim().split(/\s+/).map((x) => x.replace(/^['"]|['"]$/g, ''));
+    while (toks.length && /^[A-Za-z_]\w*=/.test(toks[0])) toks.shift();
+    if (!/^(?:node|nodejs)(?:\.exe)?$/.test(toks[0] || '')) continue;
+    let entry = false;
+    for (let i = 1; i < toks.length; i++) {
+      const tk = toks[i];
+      if (NODE_PRELOAD.has(tk) || /^--(?:require|import|loader)=/.test(tk)) {
+        const target = tk.includes('=') ? tk.slice(tk.indexOf('=') + 1) : toks[++i];
+        const hit = target && resolveNodeEntry(target, files);
+        if (hit) paths.add(hit); else unresolved = true;
+        continue;
+      }
+      if (tk === '-e' || tk === '-p' || tk === '--eval' || tk === '--print') { entry = true; break; }
+      if (tk.startsWith('-')) continue;
+      entry = true;
+      if (/[$`*?]/.test(tk)) { unresolved = true; break; }
+      const hit = resolveNodeEntry(tk, files);
+      if (hit) paths.add(hit); else unresolved = true;
+      break;
+    }
+  }
   const inline = /\bnode(?:js)?\s+(?:-[\w-]+\s+)*-[ep]\b/.test(text);
   const knownTool = /^\s*(?:node-gyp|prebuild-install|node-pre-gyp|cmake-js)\b/.test(text);
-  return { paths: [...paths].sort(), undetermined: paths.size === 0 && !inline && !knownTool };
+  return { paths: [...paths].sort(), undetermined: unresolved || (paths.size === 0 && !inline && !knownTool) };
 }
 
 function installScripts({ local, ref }) {
@@ -114,11 +162,12 @@ function installScripts({ local, ref }) {
     const prevScript = ref && Object.hasOwn(scriptsOf(ref.manifest), hook) ? scriptsOf(ref.manifest)[hook] : undefined;
     const showsFiles = run.paths.length
       ? ` (runs ${run.paths.map((p) => s(p, 100)).join(', ')})`
-      : run.undetermined ? ' (could not determine which package file this runs)' : '';
+      : '';
+    const uncertain = run.undetermined && run.paths.length ? ' (and could not determine every file it runs)' : run.undetermined ? ' (could not determine which package file this runs)' : '';
     if (scriptChanged) {
       const verb = prevScript === undefined ? 'added' : prevScript === now[hook] ? 'changed through a script it starts' : 'modified';
       out.push(finding('install-script', 'error', 'package.json', hook, sha(`${text}\0${hashes}`),
-        `"${hook}" ${verb}: ${shown(now[hook], SCRIPT_SHOWN)}${showsFiles}`,
+        `"${hook}" ${verb}: ${shown(now[hook], SCRIPT_SHOWN)}${showsFiles}${uncertain}`,
         'Runs automatically on every install, on every consumer machine, with their permissions.'));
     } else {
       for (const p of changedFiles) {

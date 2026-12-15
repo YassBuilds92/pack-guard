@@ -197,3 +197,25 @@ test('the acceptance file carries a readable summary and never a secret value', 
   assert.ok(!text.includes(fake.ghToken()));
   rmSync(d, { recursive: true });
 });
+
+// node entry resolution ------------------------------------------------------
+test('`node setup` follows Node: .js, .json, folders with index or package.json main', () => {
+  const hook = (cmd) => base({ scripts: { postinstall: cmd } });
+  const changed = (cmd, a, b) => only(diff(hook(cmd), { ...clean, ...a }, hook(cmd), { ...clean, ...b }), 'install-script');
+  assert.equal(changed('node setup', { 'setup.js': '1' }, { 'setup.js': '2' })[0].file, 'setup.js');
+  assert.equal(changed('node setup', { 'setup.json': '1' }, { 'setup.json': '2' })[0].file, 'setup.json');
+  assert.equal(changed('node tools', { 'tools/index.js': '1' }, { 'tools/index.js': '2' })[0].file, 'tools/index.js');
+  assert.equal(changed('node ./tools/', { 'tools/index.js': '1' }, { 'tools/index.js': '2' })[0].file, 'tools/index.js');
+  const withMain = { 'lib/package.json': '{"main":"run"}' };
+  assert.equal(changed('node lib', { ...withMain, 'lib/run.js': '1' }, { ...withMain, 'lib/run.js': '2' })[0].file, 'lib/run.js');
+  assert.equal(changed('node -r ./pre setup', { 'pre.js': '1', 'setup.js': 'a' }, { 'pre.js': '2', 'setup.js': 'a' })[0].file, 'pre.js');
+  assert.equal(changed('FOO=1 node setup && echo done', { 'setup.js': '1' }, { 'setup.js': '1' }).length, 0);
+});
+test('the uncertainty message stays for entries that cannot be resolved', () => {
+  const msg = (cmd, files = {}) => only(diff(base(), clean, base({ scripts: { postinstall: cmd } }), { ...clean, ...files }), 'install-script')[0].message;
+  assert.match(msg('node setup'), /could not determine which package file/);
+  assert.match(msg('node $SETUP_DIR/run'), /could not determine/);
+  assert.match(msg('node ok.js && node missing', { 'ok.js': 'x' }), /runs ok\.js.*could not determine every file/);
+  assert.ok(!/could not determine/.test(msg('node setup', { 'setup.js': 'x' })));
+  assert.ok(!/could not determine/.test(msg('node -e "console.log(1)"')));
+});
