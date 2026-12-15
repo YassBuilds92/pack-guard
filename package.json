@@ -1,0 +1,33 @@
+{
+  "name": "pack-guard",
+  "version": "0.1.0",
+  "description": "Compare the npm package you are about to publish with the last published version and flag what deserves a human look.",
+  "type": "module",
+  "license": "MIT",
+  "author": "YassBuilds92",
+  "bin": {
+    "pack-guard": "bin/pack-guard.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YassBuilds92/pack-guard.git"
+  },
+  "homepage": "https://github.com/YassBuilds92/pack-guard#readme",
+  "bugs": {
+    "url": "https://github.com/YassBuilds92/pack-guard/issues"
+  },
+  "keywords": ["npm", "publish", "supply-chain", "ci", "diff", "tarball", "release"]
+}
