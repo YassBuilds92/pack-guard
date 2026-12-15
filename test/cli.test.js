@@ -135,6 +135,21 @@ test('directory vs registry: pass, signal, first publication, unknown version', 
   } finally { await reg.close(); rmSync(d, { recursive: true, force: true }); }
 });
 
+test('the printed accept command keeps --first-publication, so the journey works end to end', async () => {
+  const reg = await startRegistry({});
+  const d = tmp();
+  try {
+    project(d, base({ name: 'pg-journey', version: '1.0.0', scripts: { postinstall: 'node setup' } }), { 'setup.js': 'x' });
+    const check = await run(['--registry', reg.url, '--first-publication'], d);
+    assert.equal(check.code, 1);
+    const line = check.out.split('\n').find((l) => l.trim().startsWith('pack-guard accept'));
+    assert.match(line, /--registry http:\/\/127\.0\.0\.1:\d+ --first-publication --reason/);
+    const args = line.trim().replace(/^pack-guard /, '').replace('--reason "why this is fine"', '--reason ok').split(' ');
+    assert.equal((await run(args, d)).code, 0);
+    assert.equal((await run(['--registry', reg.url, '--first-publication'], d)).code, 0);
+  } finally { await reg.close(); rmSync(d, { recursive: true, force: true }); }
+});
+
 test('network failure and registry trouble never look like a pass', async () => {
   const d = tmp();
   project(d, base({ name: 'pg-demo', version: '1.1.0' }));

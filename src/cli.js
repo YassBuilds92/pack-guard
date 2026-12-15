@@ -53,6 +53,7 @@ function sameOptions(v, dir) {
   const out = [];
   if (dir) out.push(shellArg(dir));
   for (const k of ['old', 'new', 'against', 'registry', 'config']) if (v[k] !== undefined) out.push(`--${k} ${shellArg(v[k])}`);
+  for (const k of ['first-publication', 'allow-scripts']) if (v[k]) out.push(`--${k}`);
   return out.join(' ');
 }
 
